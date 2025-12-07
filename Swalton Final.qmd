@@ -1,0 +1,412 @@
+----
+title: "Final Project"
+author: Sophie Walton
+format: pdf
+include-in-header:
+  - text: |
+      \usepackage[labelfont=bf]{caption}
+editor: visual
+---
+
+## Introduction
+
+The blue mussel *Mytilus edulis* is a keystone species in Gulf of Maine as a ecosystem engineer, creating complex substrate for other organisms. Living both intertidally and subtidally, blue mussels are subject to a variety of environmental stressors that can affect their morphology, performance, and ultimately population persistence. This includes pH, temperature, and predator presence, which fluctuate spatially, temporally, and due to human impacts. As mussels are a calcifying organism, numerous studies have found that ocean acidification (reductions in pH) can alter shell calcification and thickness, potentially producing thinner or more brittle shells and affecting overall growth. For example, Fitzer et al.2015 found that acidification induced rounder, flatter shells with thinner aragonite layers in *M. edulis*. Similarly, there is a wide body of researching showing that elevated temperature increases metabolic and maintenance costs, leaving less energy available for growth and morphological investment (e.g., Mackenzie et al. 2014; Matoo et al. 2021; Almada-Villela et al., 1982). Lastly, the presence of predators generates a suite of indirect effects on mussels. Trait-mediated responses include reduced feeding (e.g. Reimer & Tedengren 1996), altered byssal thread investment (e.g. Côté, 1995; Leonard et al., 1999), and energy reallocation toward shell or adductor muscle at the expense of somatic growth (eg Smith & Jennings 2000; Freeman et al. 2007).
+
+When multiple stressors co‐occur, such as low pH and warming, or nutrient shifts and predation pressure, the effects may not simply add but interact in non‐linear ways, amplifying or mitigating morphological responses. Indeed, recent meta‐analyses of coastal‐ecosystem experiments highlight that warming and low pH are among the most lethal combinations for mollusks, altering growth, shell structure, and physiological traits in ways that cannot be predicted from single‐stressor studies (Krishna et al., 2025). Given that many marine ecosystems are now experiencing concurrent shifts in temperature, acidification, and predator–prey dynamics due to anthropogenic change, it is increasingly important to evaluate how these multiple stressors influence morphology. In particular, blue mussel populations have declined dramatically in the Gulf of Maine over the last several decades, by approximately 60% in some intertidal zones (Sorte e. al., 2017). While the source(s) of this decline are not fully understood, it may be linked to rapidly warming waters, as the region is among the fastest‐warming ocean areas globally and changing ocean chemistry. Finally, it is important to understand if some stressors may be more impactful than others, helping to inform conservation decisions. For example, Mackenzie et al.2014 found that warming more than acidification reduced shell strength in blue mussels.
+
+In this study I ask: How do multiple environmental stressors of pH, temperature, and predator presence affect the morphological traits of blue mussels? To address this question, I analyzed data from three treatment groups arranged in a factorial design (low vs ambient pH, low vs high temperature, predator absent vs present) where morphology of mussels was measured before and after the experimental period. By assessing morphological responses under single and combined stressors, I aim to determine whether stressor combinations produce additive, synergistic or antagonistic effects on mussel morphology, and to shed light on the mechanisms by which these changing environmental drivers may contribute to population‐level declines in the Gulf of Maine.
+
+## Methods
+
+Blue mussels (*Mytilus edulis*) were collected from intertidal habitats in the Gulf of Maine and acclimated in laboratory conditions prior to the start of the experiment. Individuals were assigned randomly to treatment tanks arranged in a fully factorial design manipulating four environmental variables:
+
+1.  pH (ambient 8.0 vs. low 7.5),
+
+2.  Temperature (ambient 13 °C vs. elevated 17°C), and
+
+3.  Predator presence (*Nucella lapillus* present vs. absent).
+
+Elevated and ambient nutrients were initially part of the design (as can be seen in Figure 1), but the nutrient distribution system did not work; thus, this likely didn't effect the results, but the nutrient impact could not be considered.
+
+A nested design was used, with 16 header tanks of the four combinations of temperature and pH, and *N. lapillus* added directly to smaller tanks for predator treatment (n=10) (Figure 1). Mussels were maintained for 2 months under constant aeration and feeding regimes appropriate for growth. At the end of the exposure period, individuals were sacrificed and measured for final morphological traits, including wet weight, tissue weight, shell weight, and length (measurements were taken between 5/29-5/31/19).
+
+![Experiment Design and tank set up image, generated by project lead Brittany Jellison.](images/Slide3.jpg)
+
+```{r}
+#| include: false
+
+#package loading
+library(tidyverse)
+library(dplyr)
+library(tidyr)
+library(lme4)
+#install.packages("lmerTest")
+library(lmerTest)
+library(ggplot2)
+#install.packages("broom.mixed")
+library(broom.mixed)
+library(knitr)
+library(kableExtra)
+#install.packages("tinytex")
+#install.packages("patchwork")
+library(tinytex)
+library(patchwork)
+```
+
+```{r}
+#| include: false
+#| warning: false
+#| message: false
+
+#data loading and cleaning
+
+mussel_data <- read.csv("/Users/sophiewalton/Desktop/UNH/UNH2025-26/Data-Science-Bio-806/weight_calculated_mussel.csv")
+
+
+
+#updated: dropping NAs only from Wet.Weight, Max.Length, Delta.Wet.Weight, and Delta.Length so I can use data that is already calculated diff from start to end and normalize with starting data
+mussel_data <- mussel_data %>%
+  drop_na(c(Wet.Weight..g., Max.Length..mm., delta.Mussel.Wet.Weight.g, delta.Mussel.Length.mm))
+
+#checking NAs
+summary(mussel_data)
+
+#now need to normalize delta weight and length, so going to mutate and divide delta__/orginal 
+
+
+mussel_data <- mussel_data %>%
+  mutate(norm_wet_weight = delta.Mussel.Wet.Weight.g / Wet.Weight..g.,
+    norm_length = delta.Mussel.Length.mm / Max.Length..mm.)
+
+
+names(mussel_data)
+
+```
+
+```{r}
+#| include: false
+#| message: false
+
+#inspecting data for normality
+
+hist(mussel_data$norm_wet_weight)
+hist(mussel_data$norm_length)
+
+#very right skewed, so going to do glmer!
+
+#going to make histograms into nice figure
+
+hist_data <- mussel_data %>%
+  select(norm_wet_weight, norm_length) %>%
+  pivot_longer(cols = everything(),
+               names_to = "Variable",
+               values_to = "Value") %>%
+  mutate(Variable = recode(Variable,
+                           "norm_wet_weight" = "Normalized Wet Weight (g)",
+                           "norm_length" = "Normalized Shell Length (mm)"))
+
+```
+
+```{r}
+#| include: false
+#| message: false
+#| warning: false
+
+#going to show raw chnage in wet weight and shell length vs initial to show why normalization was necessary
+
+p1<- ggplot(mussel_data, aes(x = Wet.Weight..g., y = delta.Mussel.Wet.Weight.g)) +
+  geom_point(color = "steelblue", alpha = 0.6) +
+  xlab("Initial Wet Weight (g)") +
+  ylab("& Wet Weight (g)") +
+  theme_minimal() +
+  geom_smooth(method = "lm", linetype = "dashed", color = "red")
+
+
+p2<- ggplot(mussel_data, aes(x = Max.Length..mm., y = delta.Mussel.Length.mm)) +
+  geom_point(color = "darkgreen", alpha = 0.6) +
+  xlab("Initial Shell Length (mm)") +
+  ylab("Change in Length (mm)") +
+  theme_minimal() +
+  geom_smooth(method = "lm", linetype = "dashed", color = "red")
+```
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+#| label: graph 1
+#| fig-cap: Relationship between initial mussel size and growth. Scatterplots showing the change in (A) wet weight and (B) shell length as a function of the starting value for each individual. Both traits show a negative correlation between starting size and absolute growth, indicating that larger mussels grew less in absolute terms. Normalization of growth by starting size was performed to account for this size-dependence in subsequent analyses.
+
+combined_plot <- p1 / p2  
+combined_plot 
+```
+
+Given the factorial design and the nested structure of experimental tanks, I fit Generalized Linear Mixed-Effects Models (GLMMs) with pH, temperature, and predator presence as fixed effects and header tank as a random intercept. I constructed separate models for two morphological response variables: normalized wet-weight change and normalized length change. To account for size-dependent growth, we calculated normalized growth for each mussel by dividing the absolute change in wet weight and shell length by the initial measurement of that trait. This adjustment controls for the observed negative relationship between starting size and growth, ensuring that subsequent analyses reflect relative, rather than absolute, growth differences among treatments (Figure 1).Creation and visual inspection of histograms and residual distributions indicated that both normalized traits were right-skewed, strictly positive, and violated assumptions of normality (Figure 2). Therefore, I used Gamma-distributed GLMMs with a log link, which appropriately handle positive, right-skewed continuous data and model proportional changes on a multiplicative scale.
+
+```{r}
+#| echo: false
+#| warning: false
+#| label: graph 2
+#| fig-cap: "Histograms showing the distributions of normalized mussel growth measures. First panel: normalized wet weight change; second panel: normalized shell length change. Data were inspected for approximate normality prior to statistical analysis. Each histogram displays the frequency of observations within equally sized bins for the corresponding growth metric."
+
+
+ggplot(hist_data, aes(x = Value)) +
+  geom_histogram(color = "black", fill = "skyblue", bins = 20) +
+  facet_wrap(~ Variable, scales = "free_x") +  
+  xlab("") +                                 
+  ylab("Frequency") +                       
+  theme_minimal() +
+  theme(strip.text = element_text(size = 12), 
+        plot.title = element_blank())        
+
+
+```
+
+All analyses were conducted in R version 4.5.1 (R Core Team, 2025). Data cleaning, transformation, and wrangling were performed using the tidyverse collection of packages (Wickham et al., 2019), including dplyr for data manipulation and ggplot2 for visualization (Wickham, 2016). Mixed-effects models were fit using the lme4 package (Bates et al., 2015). To obtain p-values for fixed effects and to facilitate model summary extraction, I used the lmerTest package (Kuznetsova et al., 2017). Model tidying and extraction of parameter estimates were aided by the broom.mixed package (Bolker & Robinson, 2022). Tables were generated and formatted using knitr (Xie, 2014) and kableExtra (Zhu, 2019). Some figures with multiple panels were arranged using the patchwork R package (Pedersen, 2020), which allows easy combination of ggplot2 plots into a single figure while maintaining alignment and consistent formatting.
+
+## Results
+
+```{r}
+#| include: false
+#| message: false
+# Now a Generalized Linear Mixed Effects Model w random intercept for Header Tank
+#feel like this may not be right bc I should prolly also do multiple response variables, but couldn't find a great way to, so proceeding by running models for each response variable 
+
+#might be better to use glmer bc data is likely nonnormal (above 0, gamma?)
+#brittany standarized data-- ie divided delta.morphology by initial morphology (delta.weight/initial weight)
+
+wet_mod <- glmer(
+  norm_wet_weight ~ Temperature.Treatment * pH.Treatment * Predator.Treatment +
+    (1 | Header.Tank),
+  data = mussel_data,
+  family = Gamma(link = "log"))
+
+
+summary(wet_mod)
+
+exp(0.69760)
+exp(-0.84163)
+
+#how to get it to plot all the diff residuals graphs?
+plot(wet_mod)
+qqnorm(resid(wet_mod))
+#QQ plot looks good!
+
+```
+
+```{r}
+#| echo: false
+#| label: table 1
+#| results: asis
+
+wet_fixed <- tidy(wet_mod, effects = "fixed")
+
+clean_table <- function(df) {
+  df %>%
+    dplyr::mutate(term = dplyr::recode(term,
+      "(Intercept)" = "Intercept",
+      "Temperature.TreatmentLow" = "Low Temperature",
+      "Predator.TreatmentYes predator" = "Predator Present",
+      "pH.TreatmentLow" = "Low pH",
+      "Temperature.TreatmentLow:pH.TreatmentLow" = "Low Temperature x Low pH Interaction",
+      "Temperature.TreatmentLow:Predator.TreatmentYes predator" = "Low Temperature x Predator Presence Interaction", 
+      "pH.TreatmentLow:Predator.TreatmentYes predator" = "Low pH x Predator Presence Interaction",
+      "Temperature.TreatmentLow:pH.TreatmentLow:Predator.TreatmentYes predator" = "Low Temperature x Low pH x Predator Presence Interaction"
+    )) %>%
+    dplyr::select(-effect, -statistic) %>%                    
+    dplyr::rename(`Standard Error` = std.error, `P-value` = p.value) %>%       
+    dplyr::rename_with(stringr::str_to_title)   
+}
+
+wet_fixed <- clean_table(wet_fixed)
+
+
+
+wet_fixed %>%
+  kbl(booktabs = TRUE, caption = "Fixed-effect estimates, standard errors, t-values, and p-values from the Gamma GLMM examining effects of temperature, pH, and predator presence on normalized change in mussel wet weight. Header tank was included as a random intercept.") %>%
+  kable_styling(
+    latex_options = c("striped", "hover", "HOLD_position"),
+    full_width = FALSE,
+    position = "center",
+     font_size = 9
+  )
+
+
+
+```
+
+A Gamma GLMM revealed a strong negative effect of predator presence on mussel wet-weight growth. Mussels exposed to predators showed a 57% reduction in normalized wet-weight gain compared to predator-free mussels (Table 1; estimate = –0.842 ± 0.219 SE on the log scale, p \< 0.001). Neither temperature nor pH treatments exhibited significant main effects (Table 1; both p \> 0.31). However, there was a significant Temperature × Predator interaction (Table 1; p = 0.012), indicating that the strength of predator-induced weight loss was stronger at high temperature. Specifically, predator effects were approximately twofold stronger at higher temperatures (exp(0.698) ≈ 2.01). This aligns with the data shown in Figure 4, where mean normalized wet weight change is lowest in the High Temperature, Predator Presence treatments. No other two-way or three-way interactions were significant (Table 1; all p \> 0.31). Variation attributable to header tank was minimal (SD = 0.032), suggesting consistent environmental conditions across experimental tanks. Visual inspection of the QQ Plot of this model indicated a strong model fit.
+
+```{r}
+#| include: false
+#| message: false
+
+# model for length change
+
+length_mod <- glmer(
+  norm_length ~ Temperature.Treatment * pH.Treatment * Predator.Treatment +
+    (1 | Header.Tank),
+  data = mussel_data,
+  family = Gamma(link = "log"))
+
+summary(length_mod)
+
+exp(-0.71)
+exp(0.472)
+
+plot(length_mod)
+qqnorm(resid(length_mod))
+#qq-plot looks good!
+
+
+```
+
+```{r}
+#| echo: false
+#| label: table 2
+
+length_fixed <- tidy(length_mod, effects = "fixed")
+
+length_fixed <- clean_table(length_fixed)
+
+length_fixed %>%
+  kbl(booktabs = TRUE, caption = "Fixed-effect estimates, standard errors, t-values, and p-values from the Gamma GLMM (log link) examining the effects of temperature, pH, and predator presence on normalized change in mussel shell length. Header tank was included as a random intercept.") %>%
+  kable_styling(
+    latex_options = c("striped", "hover", "HOLD_position"),
+    full_width = FALSE,
+    position = "center",
+    font_size = 9
+  )
+
+```
+
+A Gamma GLMM revealed a strong negative effect of predator presence on mussel length growth. Mussels exposed to predators grew approximately 51% less in length compared to predator-free mussels (Table 2; estimate = −0.71 on the log scale, p \< 0.001). Neither temperature nor pH treatments had significant main effects on length change (Table 2; both p \> 0.58). A marginally significant Temperature × Predator interaction (Table 2; estimate = 0.472, p = 0.05) indicated that the predator effect depended on temperature: predator-induced growth reduction was about 60% stronger under higher temperatures. This aligns with the data shown in Figure 5, where mean normalized shell length change is lowest in the High Temperature, Predator Presence treatments. No other two- or three-way interactions were significant (Table 2; all p \> 0.43). The random effect of header tank was estimated at zero, suggesting negligible tank-level variation for this trait. Visual inspection of the QQ Plot of this model indicated a strong model fit.
+
+```{r}
+#| echo: false
+#| label: graph 3
+#| fig-cap: Mean (± SE) normalized change in mussel wet weight (g) across temperature treatments, colored by predator presence and faceted by pH treatment. 
+
+
+plot_data <- mussel_data %>%
+  group_by(pH.Treatment, Temperature.Treatment, Predator.Treatment) %>%
+  summarize(mean = mean(norm_wet_weight),
+            se = sd(norm_wet_weight)/sqrt(n()),
+            .groups = "drop")
+
+ggplot(plot_data, aes(x = Temperature.Treatment,
+                      y = mean,
+                      color = Predator.Treatment,
+                      group = Predator.Treatment)) +
+  geom_point(size = 3, position = position_dodge(0.3)) +
+  geom_line(position = position_dodge(0.3)) +
+  geom_errorbar(aes(ymin = mean - se, ymax = mean + se),
+                width = 0.1,
+                position = position_dodge(0.3)) +
+  facet_wrap(~ pH.Treatment) +
+  labs(
+    x = "Temperature Treatment",
+    y = "Normalized Wet Weight Change (g)",
+    color = "Predator Treatment") +
+  theme_bw(base_size = 14) +
+  theme(strip.background = element_rect(fill = "grey90"))
+
+
+
+
+```
+
+```{r}
+#| echo: false
+#| label: graph 4
+#| fig-cap: Mean (± SE) normalized change in mussel shell length (mm) across temperature treatments, colored by predator presence and faceted by pH treatment.
+
+plot_data <- mussel_data %>%
+  group_by(pH.Treatment, Temperature.Treatment, Predator.Treatment) %>%
+  summarize(length_mean = mean(norm_length),
+            se = sd(norm_length)/sqrt(n()),
+            .groups = "drop")
+
+ggplot(plot_data, aes(x = Temperature.Treatment,
+                      y = length_mean,
+                      color = Predator.Treatment,
+                      group = Predator.Treatment)) +
+  geom_point(size = 3, position = position_dodge(0.3)) +
+  geom_line(position = position_dodge(0.3)) +
+  geom_errorbar(aes(ymin = length_mean - se, ymax = length_mean + se),
+                width = 0.1,
+                position = position_dodge(0.3)) +
+  facet_wrap(~ pH.Treatment) +
+  labs(
+    x = "Temperature Treatment",
+    y = "Normalized Shell Length Change (mm)",
+    color = "Predator Treatment") +
+  theme_bw(base_size = 14) +
+  theme(strip.background = element_rect(fill = "grey90"))
+
+
+```
+
+## Discussion
+
+Predator presence was the strongest determinant of mussel morphological responses in this study. Mussels exposed to green crab cues exhibited markedly reduced gains in both wet weight and shell length, consistent with well-documented non-consumptive predator effects in bivalves (e.g. Leonard et al. 1999; Reimer & Tedengren 1996; Smith & Jennings 2000). These reductions likely reflect energetic trade-offs, in which mussels divert resources away from somatic growth toward predator-induced defense behaviors or stress physiology. For Example, Smith and Jennings (2000) showed that juvenile *M. edulis* produced 28% thicker shells in the presence of *N. lapillus* compared to controls, though interestingly there was no significant decrease in shell length or tissue weight. In contrast, neither temperature nor pH produced strong main effects on growth despite prior evidence that these stressors do effect growth ( e.g. Mackenzie et al. 2014; Clements et al., 2018; Gazeau et al., 2010; Fitzer et al., 2015 ), suggesting that in this study these abiotic stressors were within the species’ physiological tolerance range.
+
+However, the significant interaction between predator presence and temperature indicates that stressors did not act additively. Growth was lowest when predators and high temperature co-occurred, demonstrating a compounding or synergistic effect. This suggests that warming may intensify the energetic costs of predator-induced stress rather than mitigate them. Elevated temperature have been shown to increase metabolic demand in *M. edulis*, with research domstrating increased oxygen consumption under warming in mussels from the Gulf og Maine (Matoo et al., 2021). Predator cues are known to suppress feeding or induce costly stress responses: for example, under crab cues, bivalves reduce valve gape or feeding activity (Gjoni et al. 2024; Reimer & Tedengren 1996). Thus, a thermal–predator combination could create a mismatch between energy demand and intake, potentially amplifying growth suppression under warming and predator pressure.
+
+Overall, these results illustrate that biotic stressors such as predation risk can dominate mussel growth responses, and that their effects may worsen under warming conditions. The negligible contribution of header-tank–level variance supports that these patterns reflect treatment effects rather than experimental noise. Future work could quantify feeding rates, metabolic responses, or shell microstructure to better resolve the physiological mechanisms underlying these interactions. More broadly, this study reinforces the importance of evaluating stressor combinations, as ecological responses to climate change are shaped by both abiotic conditions and the trophic context in which organisms occur.
+
+## References
+
+Almada-Villela, P. C., Davenport, J., & Gruffydd, L. D. (1982). The effects of temperature on the shell growth of young Mytilus edulis L. *Journal of Experimental Marine Biology and Ecology*, *59*(2-3), 275-288.
+
+Bates, D., Mächler, M., Bolker, B., & Walker, S. (2015). Fitting linear mixed-effects models using lme4. *Journal of Statistical Software*, 67(1), 1–48.
+
+Bolker, B., & Robinson, D. (2022). *broom.mixed: Tidying methods for mixed models*. R package version 0.2.9.
+
+Clancey, M. E., & Pierce, C. (2017). *Nutrient-driven increases in phytoplankton support enhanced growth rates in juvenile Mytilus edulis.* *Marine Ecology Progress Series*, 572, 145–159.
+
+Clements, J. C., Hicks, C., Tremblay, R., & Comeau, L. A. (2018). Elevated seawater temperature, not p CO2, negatively affects post-spawning adult mussels (Mytilus edulis) under food limitation. *Conservation Physiology*, *6*(1), cox078.
+
+Côté, I. M. (1995). Effects of predatory crab effluent on byssus production in mussels. *Journal of Experimental Marine Biology and Ecology*, *188*(2), 233-241.
+
+Fitzer, S. C., Vittert, L., Bowman, A., Kamenos, N. A., Phoenix, V. R., & Cusack, M. (2015). Ocean acidification and temperature increase impact mussel shell shape and thickness: problematic for protection?. *Ecology and evolution*, *5*(21), 4875-4884.
+
+Freeman, A. S., Byers, J. E., & Raso, R. (2007). Specificity of induced defenses in *Mytilus edulis* and competitors.
+
+Gazeau, F., Gattuso, J. P., Dawber, C., Pronker, A. E., Peene, F., Peene, J., ... & Middelburg, J. J. (2010). Effect of ocean acidification on the early life stages of the blue mussel Mytilus edulis. *Biogeosciences*, *7*(7), 2051-2060.
+
+Gjoni, V., Marchessaux, G., Glazier, D. S., Wesner, J. S., Bosch-Belmar, M., Mancuso, F. P., ... & Sarà, G. (2024). Metabolic scaling of an invasive mussel depends on temperature and chemical cues from an invasive predator. *Biology Letters*, *20*(6), 20240066.
+
+Krishna, S., Lemmen, C., Örey, S., Rehren, J., Pane, J. D., Mathis, M., ... & Wirtz, K. W. (2025). Interactive effects of multiple stressors in coastal ecosystems. *Frontiers in Marine Science*, *11*, 1481734.
+
+Kuznetsova, A., Brockhoff, P. B., & Christensen, R. H. B. (2017). lmerTest package: Tests in linear mixed effects models. *Journal of Statistical Software*, 82(13), 1–26.
+
+Lannig, G., Eilers, S., Pörtner, H. O., Sokolova, I. M., & Bock, C. (2010). *Impact of hypoxia on metabolism and energy balance in Mytilus edulis.* *Journal of Experimental Biology*, 213, 208–217.
+
+Lenth, R. V. (2020). *emmeans: Estimated Marginal Means, aka Least-Squares Means.* R package version 1.8.x.
+
+Leonard, G. H., Bertness, M. D., & Yund, P. O. (1999). Crab predation, waterborne cues, and inducible defenses in the blue mussel, Mytilus edulis. *Ecology*, *80*(1), 1-14.
+
+Mackenzie, C. L., Ormondroyd, G. A., Curling, S. F., Ball, R. J., Whiteley, N. M., & Malham, S. K. (2014). Ocean warming, more than acidification, reduces shell strength in a commercial shellfish species during food limitation. PLoS One, 9(1), e86764.
+
+Matoo, O. B., Lannig, G., Bock, C., & Sokolova, I. M. (2021). *Temperature but not ocean acidification affects energy metabolism and enzyme activities in the blue mussel Mytilus edulis.* Ecology and Evolution, 11, 1–15.
+
+Pedersen, T. L. (2020). *patchwork: The Composer of ggplots* (R package version 1.1.2) \[Computer software\]. https://CRAN.R-project.org/package=patchwork
+
+R Core Team (2025). *R: A Language and Environment for Statistical Computing.* R Foundation for Statistical Computing, Vienna, Austria.
+
+Reimer, O., & Tedengren, M. (1996). Phenotypical improvement of morphological defences in the mussel Mytilus edulis induced by exposure to the predator Asterias rubens. *Oikos*, 383-390.
+
+Smith, L. D., & Jennings, C. (2000). Induced defensive responses by the bivalve *Mytilus edulis* to predators with different attack modes. *Marine Biology* / *Journal of Experimental Marine Biology and Ecology* (2000)
+
+Sorte, C. J., Davidson, V. E., Franklin, M. C., Benes, K. M., Doellman, M. M., Etter, R. J., ... & Menge, B. A. (2017).Long‐term declines in an intertidal foundation species parallel shifts in community composition. *Global change biology*, *23*(1), 341-352.
+
+Tschernij, V., & Bodvin, T. (2007). *Effects of eutrophication on condition and growth of blue mussels.* *ICES Journal of Marine Science*, 64, 146–152.
+
+Wickham, H. (2016). *ggplot2: Elegant Graphics for Data Analysis.* Springer-Verlag.
+
+Wickham, H. et al. (2019). *Welcome to the tidyverse.* *Journal of Open Source Software,* 4(43), 1686.
+
+Xie, Y. (2014). knitr: A general-purpose tool for dynamic report generation in R. In *Dynamic Documents with R and knitr* (pp. 5–32). Chapman & Hall/CRC.
+
+Zhu, H. (2019). kableExtra: Construct complex table with 'kable' and pipe syntax. *R package version 1.1.0*.
